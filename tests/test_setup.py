@@ -5,10 +5,13 @@ ConfigEntry.runtime_data rather than hass.data[DOMAIN][entry_id], and setup
 failure is signalled by async_config_entry_first_refresh() rather than by
 checking last_update_success afterwards.
 """
+import json
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.loader import async_get_integration
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.siemens_ozw672.api import (
@@ -19,10 +22,13 @@ from custom_components.siemens_ozw672.coordinator import (
     SiemensOzw672DataUpdateCoordinator,
 )
 from custom_components.siemens_ozw672.const import (
-    VERSION,
     CONF_MINOR_VERSION,
     CONF_VERSION,
     DOMAIN,
+)
+
+MANIFEST = (
+    Path(__file__).parent.parent / "custom_components" / "siemens_ozw672" / "manifest.json"
 )
 
 DATAPOINT = {
@@ -134,8 +140,24 @@ async def test_device_registry_reports_real_hardware(hass):
     device = devices[0]
     assert device.manufacturer == "Siemens"
     # Not the integration version, which is what it used to be.
-    assert device.model != VERSION
+    assert device.model != (await async_get_integration(hass, DOMAIN)).version
     assert device.model == ENTRY_DATA["devicename"]
+
+
+async def test_startup_message_reports_the_manifest_version(hass, caplog):
+    """The version is read from manifest.json, not duplicated in const.py."""
+    entry = _entry()
+    entry.add_to_hass(hass)
+
+    with patch(
+        "custom_components.siemens_ozw672.SiemensOzw672ApiClient.async_get_data",
+        new=AsyncMock(return_value=POLLED),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    manifest_version = json.loads(MANIFEST.read_text(encoding="utf-8"))["version"]
+    assert f"Version: {manifest_version}" in caplog.text
 
 
 async def test_entity_name_is_composed_from_device(hass):

@@ -3,7 +3,6 @@
 NAME = "Siemens OZW672"
 DOMAIN = "siemens_ozw672"
 DOMAIN_DATA = f"{DOMAIN}_data"
-VERSION = "0.4.0"
 CONF_VERSION = 1
 CONF_MINOR_VERSION = 5
 
@@ -81,7 +80,7 @@ DEFAULT_NAME = DOMAIN
 STARTUP_MESSAGE = f"""
 -------------------------------------------------------------------
 {NAME}
-Version: {VERSION}
+Version: {{version}}
 If you have any issues with this you need to open an issue here:
 {ISSUE_URL}
 -------------------------------------------------------------------

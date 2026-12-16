@@ -13,7 +13,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry
 from homeassistant.helpers import entity_registry
-
+from homeassistant.loader import async_get_integration
 from .api import SiemensOzw672ApiClient
 from .coordinator import (
     SiemensOzw672ConfigEntry,
@@ -32,7 +32,6 @@ from .const import CONF_HTTPTIMEOUT
 from .const import CONF_HTTPRETRIES
 from .const import DOMAIN
 from .const import NAME
-from .const import VERSION
 from .const import PLATFORMS
 from .const import STARTUP_MESSAGE
 from .const import DEFAULT_HTTPTIMEOUT
@@ -99,7 +98,8 @@ def _async_repair_string_entry_versions(hass: HomeAssistant) -> None:
 
 async def async_setup_entry(hass: HomeAssistant, entry: SiemensOzw672ConfigEntry):
     """Set up this integration using UI."""
-    _LOGGER.info(STARTUP_MESSAGE)
+    integration = await async_get_integration(hass, DOMAIN)
+    _LOGGER.info(STARTUP_MESSAGE.format(version=integration.version))
 
     host = entry.data.get(CONF_HOST)
     protocol = entry.data.get(CONF_PROTOCOL)
