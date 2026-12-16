@@ -72,6 +72,12 @@ async def test_bad_credentials_show_an_error_and_stay_on_the_form(hass):
     assert result["step_id"] == "user"
     assert result["errors"] == {"base": "auth"}
 
+    # The values the user typed are kept so they only have to fix what's wrong.
+    schema = {str(key): key for key in result["data_schema"].schema}
+    assert schema["protocol"].default() == USER_INPUT["protocol"]
+    for field in ("hostname", "username", "password"):
+        assert schema[field].description["suggested_value"] == USER_INPUT[field]
+
 
 async def test_unreachable_device_reports_cannot_connect(hass):
     """Credentials accepted but discovery failing is not reported as bad auth."""

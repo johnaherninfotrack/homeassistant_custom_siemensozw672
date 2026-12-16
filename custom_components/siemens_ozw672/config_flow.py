@@ -255,16 +255,17 @@ class SiemensOzw672FlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 return entry
         return None
 
-    async def _show_config_form(self, user_input):  # pylint: disable=unused-argument
-        """Show the configuration form to edit location data."""
+    async def _show_config_form(self, user_input):
+        """Show the configuration form, keeping any values already entered."""
+        user_input = user_input or {}
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
             {
-                vol.Required(CONF_PROTOCOL, default="http"): selector.SelectSelector(selector.SelectSelectorConfig(options=PROTOCOL_OPTIONS)),
-                vol.Required(CONF_HOST): str, 
-                vol.Required(CONF_USERNAME): str, 
-                vol.Required(CONF_PASSWORD): str
+                vol.Required(CONF_PROTOCOL, default=user_input.get(CONF_PROTOCOL, "http")): selector.SelectSelector(selector.SelectSelectorConfig(options=PROTOCOL_OPTIONS)),
+                vol.Required(CONF_HOST, description={"suggested_value": user_input.get(CONF_HOST)}): str,
+                vol.Required(CONF_USERNAME, description={"suggested_value": user_input.get(CONF_USERNAME)}): str,
+                vol.Required(CONF_PASSWORD, description={"suggested_value": user_input.get(CONF_PASSWORD)}): str
             }
             ),
             errors=self._errors,
