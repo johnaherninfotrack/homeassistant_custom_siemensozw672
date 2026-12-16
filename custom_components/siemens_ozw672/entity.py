@@ -7,8 +7,11 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
     ATTRIBUTION,
+    CONF_DEVICE,
+    CONF_DEVICE_LONGNAME,
     CONF_PREFIX_FUNCTION,
     CONF_PREFIX_OPLINE,
+    CONF_USE_DEVICE_LONGNAME,
     DOMAIN,
     MANUFACTURER,
 )
@@ -31,6 +34,13 @@ def is_on_value(value, dp_descr=None):
         if label:
             on_labels.add(label)
     return text in on_labels
+
+
+def device_display_name(entry):
+    """Return the name the device is shown under, per the long-name option."""
+    if entry.options.get(CONF_USE_DEVICE_LONGNAME) and entry.data.get(CONF_DEVICE_LONGNAME):
+        return entry.data[CONF_DEVICE_LONGNAME]
+    return entry.data[CONF_DEVICE]
 
 
 def datapoint_identifier(dp_config):
@@ -65,11 +75,10 @@ def async_remove_datapoints(hass, entry, datapoint_ids):
             registry.async_remove(entity.entity_id)
 
     kept = [dp for dp in stored if dp.get("Id") not in datapoint_ids]
+    # The update listener reloads the entry, so it polls only what is left.
     hass.config_entries.async_update_entry(
         entry, data={**entry.data, "datapoints": kept}
     )
-    # The coordinator only polls the datapoints it was built with.
-    hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
 def build_datapoint_configs(entry, coordinator, hatype):
@@ -116,7 +125,7 @@ def build_datapoint_configs(entry, coordinator, hatype):
             {
                 "entry_id": f"{entry.entry_id}_{identifier}",
                 "device_id": entry.entry_id,
-                "device_name": entry.data["devicename"],
+                "device_name": device_display_name(entry),
                 "entity_prefix": prefix,
             }
         )

@@ -19,6 +19,7 @@ from .coordinator import (
     SiemensOzw672ConfigEntry,
     SiemensOzw672DataUpdateCoordinator,
 )
+from .entity import device_display_name
 from .const import CONF_HOST
 from .const import CONF_DEVICE
 from .const import CONF_DEVICE_LONGNAME
@@ -212,36 +213,14 @@ async def async_unload_entry(hass: HomeAssistant, entry: SiemensOzw672ConfigEntr
 
 
 async def async_reload_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload config entry."""
+    """Apply a changed entry (datapoints, login, options) by reloading it.
 
-    if (entry.options[CONF_USE_DEVICE_LONGNAME] == True):
-        use_device_name = entry.data[CONF_DEVICE_LONGNAME]
-    else:
-        use_device_name = entry.data[CONF_DEVICE]
-
-    # The code below will help rename device and entities if "CONF_USE_DEVICE_LONGNAME" is changed
-    deviceregistry = device_registry.async_get(hass)
-    registry = entity_registry.async_get(hass)
-    datapoints = entry.data[CONF_DATAPOINTS]
-    newdatapoints=[]  
-    device_id=None
-    for dp in datapoints:
-        dp["device_name"]=use_device_name
-        newdatapoints.append(dp)
-        _LOGGER.debug (f'updating DP entry: {dp}. entry_id is: {dp["entry_id"]}')
-        if device_id is None and dp["device_id"] is not None:
-            device_id=dp["device_id"]
-    _data={**entry.data}
-    _data[CONF_DATAPOINTS]=newdatapoints  
-    
-    _LOGGER.debug(f'Update the Entity Registry')
-    hass.config_entries.async_update_entry(
-        entry, title=f"{use_device_name}", data=_data
-    )
-    _LOGGER.debug(f'Update the Device Registry')
-    deviceregistry.async_get_or_create(
-        config_entry_id=entry.entry_id,
-        identifiers={(DOMAIN, device_id)},
-        name=use_device_name
-    )
-    
+    Config flows must not schedule this reload themselves: with an update
+    listener registered, Home Assistant expects the listener to do it.
+    """
+    title = device_display_name(entry)
+    if entry.title != title:
+        # Changing the title calls this listener again, which then reloads.
+        hass.config_entries.async_update_entry(entry, title=title)
+        return
+    hass.config_entries.async_schedule_reload(entry.entry_id)

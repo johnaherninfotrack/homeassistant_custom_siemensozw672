@@ -34,6 +34,7 @@ from .const import DEFAULT_OPTIONS
 from .const import CONF_USE_DEVICE_LONGNAME
 from .entity import async_remove_datapoints
 
+import copy
 import json
 
 PROTOCOL_OPTIONS = [
@@ -178,7 +179,10 @@ class SiemensOzw672FlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             ### Support updating an existing device
             existing_entry = self.async_entry_for_existingdevice(self._data[CONF_DEVICE_ID])
             if existing_entry:
-                self._datapoints = existing_entry.data.get(CONF_DATAPOINTS)
+                # A copy: appending to the entry's own list would change the
+                # entry behind Home Assistant's back, so saving it later looks
+                # like "no change" and the update listener never fires.
+                self._datapoints = copy.deepcopy(existing_entry.data.get(CONF_DATAPOINTS) or [])
                 # Detect if a change to the naming has occurred and updated all.
                 _LOGGER.debug(f'Found existing datapoints: {self._datapoints}')
 
@@ -250,12 +254,12 @@ class SiemensOzw672FlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                     # Update the existing entry in place. The entry ID is
                     # unchanged, so every entity keeps its unique ID and its
                     # history - which is the whole point of this path.
-                    return self.async_update_reload_and_abort(
-                        self._reconfigure_entry,
-                        title=dev_title,
-                        data=self._data,
-                        options=self._options,
-                    )
+                    update = dict(title=dev_title, data=self._data, options=self._options)
+                    if self._reconfigure_entry.update_listeners:
+                        # A loaded entry reloads itself from its update
+                        # listener; Home Assistant objects to scheduling it here too.
+                        return self.async_update_and_abort(self._reconfigure_entry, **update)
+                    return self.async_update_reload_and_abort(self._reconfigure_entry, **update)
 
                 return self.async_create_entry(
                     title=dev_title, data=self._data, options=self._options

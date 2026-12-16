@@ -20,6 +20,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.siemens_ozw672.const import (
     CONF_MINOR_VERSION,
     CONF_VERSION,
+    DEFAULT_OPTIONS,
     DOMAIN,
 )
 from tests.test_setup import ENTRY_DATA
@@ -33,10 +34,20 @@ USER_INPUT = {
 
 
 def _existing_entry(hass):
+    # Shaped like an entry the config flow really stored: it keeps the options
+    # it was created with under "options" in its data. A deep copy, because the
+    # flow works on the datapoint list it is given.
+    options = {
+        **DEFAULT_OPTIONS,
+        "prefix_with_function": False,
+        "prefix_with_opline": False,
+        "use_device_longname": False,
+    }
     entry = MockConfigEntry(
         domain=DOMAIN,
-        data=ENTRY_DATA,
-        options={"scaninterval": 60, "httptimeout": 30, "httpretries": 2},
+        title=ENTRY_DATA["devicename"],
+        data={**copy.deepcopy(ENTRY_DATA), "options": dict(options)},
+        options=options,
         unique_id=ENTRY_DATA["deviceid"],
         entry_id="existing_entry",
         version=CONF_VERSION,
@@ -278,6 +289,124 @@ async def test_reconfigure_removes_selected_datapoints_and_their_entities(hass):
     assert [dp["Id"] for dp in entry.data["datapoints"]] == ["1960"]
     remaining = er.async_entries_for_config_entry(registry, entry.entry_id)
     assert [e.unique_id for e in remaining] == ["test_remove_entry_39"]
+
+
+async def test_reconfigure_of_a_loaded_entry_reloads_it_through_the_update_listener(
+    hass, caplog
+):
+    """Adding a datapoint reloads the entry once, via its update listener.
+
+    The flow used to call async_update_reload_and_abort on an entry that already
+    has an update listener, which Home Assistant reports as a bug in the
+    integration ("has an update listener and should use it for scheduling a
+    reload"). The listener itself also never reloaded anything.
+    """
+    import json
+
+    from homeassistant.config_entries import ConfigEntryState
+
+    new_dp = {
+        "Id": "1961",
+        "WriteAccess": "false",
+        "Text": {"Id": "40", "Long": "Added later"},
+    }
+    descr = {"HAType": "sensor", "Type": "Numeric", "Unit": "°C", "Name": "Added later"}
+    value = {"Data": {"Type": "Numeric", "Value": "1.0", "Unit": "°C"}, "Result": {"Success": "true"}}
+    polled = {"1960": value, "1961": value}
+
+    dhw_menu = {"Id": "1437", "Text": {"Long": "DHW"}}
+
+    def menutree(menu_id):
+        if menu_id == "1437":
+            return {"MenuItems": [], "DatapointItems": [new_dp]}
+        if menu_id == "1327":
+            return {"MenuItems": [dhw_menu], "DatapointItems": []}
+        return {"MenuItems": [DISCOVERED_DEVICE]}
+
+    entry = _existing_entry(hass)
+    flow_cls = "custom_components.siemens_ozw672.config_flow.SiemensOzw672FlowHandler"
+    with (
+        patch(
+            "custom_components.siemens_ozw672.SiemensOzw672ApiClient.async_get_data",
+            new=AsyncMock(return_value=polled),
+        ),
+        patch(f"{flow_cls}._test_credentials", new=AsyncMock(return_value=True)),
+        patch(f"{flow_cls}._get_menutree", new=AsyncMock(side_effect=menutree)),
+        patch(f"{flow_cls}._get_devices", new=AsyncMock(return_value=ALL_DEVICES)),
+        patch(f"{flow_cls}._get_sysinfo", new=AsyncMock(return_value=SYSINFO)),
+        patch(f"{flow_cls}._get_data", new=AsyncMock(return_value={"1961": value})),
+        patch(
+            f"{flow_cls}._get_data_descr",
+            new=AsyncMock(return_value={"1961": {"Description": descr}}),
+        ),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        assert entry.update_listeners
+        first_coordinator = entry.runtime_data
+
+        result = await entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={"next_step_id": "user"}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input=USER_INPUT
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={
+                "devicename": json.dumps(DISCOVERED_DEVICE),
+                "use_device_longname": False,
+                "prefix_with_function": False,
+                "prefix_with_opline": False,
+            },
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"],
+            user_input={"menuitems": [json.dumps(dhw_menu)]},
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={"datapoints": [json.dumps(new_dp)]}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert "update listener" not in caplog.text
+    assert [dp["Id"] for dp in entry.data["datapoints"]] == ["1960", "1961"]
+    assert entry.state is ConfigEntryState.LOADED
+    assert entry.runtime_data is not first_coordinator, "entry was not reloaded"
+    sensors = [s for s in hass.states.async_all() if s.entity_id.startswith("sensor.")]
+    assert len(sensors) == 2
+
+
+async def test_long_name_option_renames_the_device_on_reload(hass):
+    """Switching the long-name option reloads the entry under the new name."""
+    from homeassistant.helpers import device_registry as dr
+
+    entry = _existing_entry(hass)
+    with patch(
+        "custom_components.siemens_ozw672.SiemensOzw672ApiClient.async_get_data",
+        new=AsyncMock(
+            return_value={
+                "1960": {
+                    "Data": {"Type": "Numeric", "Value": "1.0", "Unit": "°C"},
+                    "Result": {"Success": "true"},
+                }
+            }
+        ),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+        hass.config_entries.async_update_entry(
+            entry, options={**entry.options, "use_device_longname": True}
+        )
+        await hass.async_block_till_done()
+
+    assert entry.title == ENTRY_DATA["devicelongname"]
+    devices = dr.async_get(hass).devices.get_devices_for_config_entry_id(entry.entry_id)
+    assert devices[0].name == ENTRY_DATA["devicelongname"]
 
 
 async def test_only_one_entry_exists_after_reconfigure_flow_starts(hass):
