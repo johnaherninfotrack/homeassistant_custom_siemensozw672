@@ -1,6 +1,7 @@
 """Base entity for Siemens OZW672."""
 import logging
 
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -30,6 +31,45 @@ def is_on_value(value, dp_descr=None):
         if label:
             on_labels.add(label)
     return text in on_labels
+
+
+def datapoint_identifier(dp_config):
+    """Return the part of an entity's unique ID that identifies its datapoint.
+
+    Prefer the Operating Line from the manual as the identifier: unlike the
+    API's datapoint Id it survives the OZW menu tree being regenerated.
+    """
+    opline = str(dp_config.get("OpLine", "") or "")
+    if opline.isdigit() and int(opline) > 1:
+        return opline
+    return f'00{dp_config.get("Id")}'
+
+
+def async_remove_datapoints(hass, entry, datapoint_ids):
+    """Stop monitoring datapoints and delete the entities created for them.
+
+    Home Assistant offers no Delete for an entity its integration still provides,
+    so a badly-created entity could never be removed from the UI. Dropping the
+    datapoint from the entry and removing its registry entry is what makes it go.
+    """
+    datapoint_ids = set(datapoint_ids)
+    stored = entry.data.get("datapoints") or []
+    removed = [dp for dp in stored if dp.get("Id") in datapoint_ids]
+    if not removed:
+        return
+
+    unique_ids = {f"{entry.entry_id}_{datapoint_identifier(dp)}" for dp in removed}
+    registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.unique_id in unique_ids:
+            registry.async_remove(entity.entity_id)
+
+    kept = [dp for dp in stored if dp.get("Id") not in datapoint_ids]
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "datapoints": kept}
+    )
+    # The coordinator only polls the datapoints it was built with.
+    hass.config_entries.async_schedule_reload(entry.entry_id)
 
 
 def build_datapoint_configs(entry, coordinator, hatype):
@@ -63,10 +103,8 @@ def build_datapoint_configs(entry, coordinator, hatype):
         if (dp_config.get("DPDescr") or {}).get("HAType") != hatype:
             continue
 
-        # Prefer the Operating Line from the manual as the identifier: unlike the
-        # API's datapoint Id it survives the OZW menu tree being regenerated.
         opline = str(dp_config.get("OpLine", "") or "")
-        identifier = opline if opline.isdigit() and int(opline) > 1 else f"00{item}"
+        identifier = datapoint_identifier(dp_config)
 
         prefix = ""
         if prefix_function:

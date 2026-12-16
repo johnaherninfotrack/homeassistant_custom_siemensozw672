@@ -10,6 +10,7 @@ unconditionally. Re-running setup to add a datapoint created a second entry
 sharing a unique ID, re-registering every entity under a new config entry ID
 (#33, #35, #37).
 """
+import copy
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.config_entries import SOURCE_USER
@@ -187,14 +188,96 @@ async def test_adding_an_already_configured_device_aborts(hass):
     assert hass.config_entries.async_entries(DOMAIN)[0].entry_id == entry.entry_id
 
 
-async def test_reconfigure_starts_from_the_existing_entry(hass):
-    """Reconfigure opens the same first screen, bound to the existing entry."""
+async def test_reconfigure_offers_adding_or_removing_datapoints(hass):
+    """Reconfigure asks what to change, bound to the existing entry."""
     entry = _existing_entry(hass)
+
+    result = await entry.start_reconfigure_flow(hass)
+
+    assert result["type"] is FlowResultType.MENU
+    assert set(result["menu_options"]) == {"user", "remove_datapoints"}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], user_input={"next_step_id": "user"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "user"
+
+
+async def test_reconfigure_without_datapoints_goes_straight_to_adding(hass):
+    """With nothing to remove there is nothing to choose between."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={**copy.deepcopy(ENTRY_DATA), "datapoints": []},
+        unique_id=ENTRY_DATA["deviceid"],
+        version=CONF_VERSION,
+        minor_version=CONF_MINOR_VERSION,
+    )
+    entry.add_to_hass(hass)
 
     result = await entry.start_reconfigure_flow(hass)
 
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
+
+
+async def test_reconfigure_removes_selected_datapoints_and_their_entities(hass):
+    """A wrongly-created entity can be deleted: HA has no Delete for live ones."""
+    from homeassistant.helpers import entity_registry as er
+
+    second = copy.deepcopy(ENTRY_DATA["datapoints"][0])
+    second.update({"Id": "1961", "OpLine": "40", "Name": "Wrong one"})
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            **copy.deepcopy(ENTRY_DATA),
+            "datapoints": [copy.deepcopy(ENTRY_DATA["datapoints"][0]), second],
+        },
+        options={
+            "scaninterval": 60,
+            "httptimeout": 30,
+            "httpretries": 2,
+            "use_device_longname": False,
+        },
+        unique_id=ENTRY_DATA["deviceid"],
+        entry_id="test_remove_entry",
+        version=CONF_VERSION,
+        minor_version=CONF_MINOR_VERSION,
+    )
+    entry.add_to_hass(hass)
+    reading = {
+        "Data": {"Type": "Numeric", "Value": "1.0", "Unit": "°C"},
+        "Result": {"Success": "true"},
+    }
+
+    with patch(
+        "custom_components.siemens_ozw672.SiemensOzw672ApiClient.async_get_data",
+        new=AsyncMock(return_value={"1960": reading, "1961": reading}),
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        registry = er.async_get(hass)
+        assert len(er.async_entries_for_config_entry(registry, entry.entry_id)) == 2
+
+        result = await entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={"next_step_id": "remove_datapoints"}
+        )
+        assert result["step_id"] == "remove_datapoints"
+        field = next(k for k in result["data_schema"].schema if str(k) == "remove_datapoints")
+        offered = result["data_schema"].schema[field].config["options"]
+        assert {o["value"] for o in offered} == {"1960", "1961"}
+
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={"remove_datapoints": ["1961"]}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert [dp["Id"] for dp in entry.data["datapoints"]] == ["1960"]
+    remaining = er.async_entries_for_config_entry(registry, entry.entry_id)
+    assert [e.unique_id for e in remaining] == ["test_remove_entry_39"]
 
 
 async def test_only_one_entry_exists_after_reconfigure_flow_starts(hass):

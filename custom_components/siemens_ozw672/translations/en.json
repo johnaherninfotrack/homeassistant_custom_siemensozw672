@@ -17,6 +17,21 @@
           "password": "Password for that OZW672 account."
         }
       },
+      "reconfigure": {
+        "title": "Siemens OZW672",
+        "description": "What do you want to change?",
+        "menu_options": {
+          "user": "Add datapoints",
+          "remove_datapoints": "Remove datapoints"
+        }
+      },
+      "remove_datapoints": {
+        "title": "Siemens OZW672 - Remove datapoints",
+        "description": "The selected datapoints are no longer monitored and their entities are deleted, including their history.",
+        "data": {
+          "remove_datapoints": "Datapoints to remove"
+        }
+      },
       "device": {
         "title": "Siemens OZW672 - Device Selection",
         "description": "Only devices with 'State: Generated' will be displayed here",

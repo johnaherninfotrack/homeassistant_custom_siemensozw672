@@ -16,6 +16,7 @@ from .const import CONF_PASSWORD
 from .const import CONF_USERNAME
 from .const import CONF_MENUITEMS
 from .const import CONF_DATAPOINTS
+from .const import CONF_REMOVE_DATAPOINTS
 from .const import CONF_PREFIX_FUNCTION
 from .const import CONF_PREFIX_OPLINE
 from .const import CONF_SCANINTERVAL
@@ -31,6 +32,7 @@ from .const import DEFAULT_PREFIX_OPLINE
 from .const import DEFAULT_USE_DEVICE_LONGNAME
 from .const import DEFAULT_OPTIONS
 from .const import CONF_USE_DEVICE_LONGNAME
+from .entity import async_remove_datapoints
 
 import json
 
@@ -85,7 +87,42 @@ class SiemensOzw672FlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         #33, #35 and #37, and what Home Assistant 2026.3 began warning about.
         """
         self._reconfigure_entry = self._get_reconfigure_entry()
-        return await self.async_step_user()
+        if not self._reconfigure_entry.data.get(CONF_DATAPOINTS):
+            return await self.async_step_user()
+        return self.async_show_menu(
+            step_id="reconfigure", menu_options=["user", "remove_datapoints"]
+        )
+
+    async def async_step_remove_datapoints(self, user_input=None):
+        """Stop monitoring datapoints and delete the entities made for them.
+
+        Home Assistant offers no Delete for an entity its integration still
+        provides, so a datapoint that was created wrongly could not otherwise
+        be removed from the UI.
+        """
+        entry = self._get_reconfigure_entry()
+        if user_input is not None:
+            async_remove_datapoints(
+                self.hass, entry, user_input.get(CONF_REMOVE_DATAPOINTS) or []
+            )
+            return self.async_abort(reason="reconfigure_successful")
+
+        options = []
+        for dp in entry.data.get(CONF_DATAPOINTS) or []:
+            label = f'{dp.get("OpLine", "")} {dp.get("Name", dp.get("Id"))}'.strip()
+            if dp.get("MenuItem"):
+                label = f'{label} ({dp["MenuItem"]})'
+            options.append(selector.SelectOptionDict(value=str(dp["Id"]), label=label))
+        return self.async_show_form(
+            step_id="remove_datapoints",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(CONF_REMOVE_DATAPOINTS, default=[]): selector.SelectSelector(
+                        selector.SelectSelectorConfig(options=options, multiple=True)
+                    )
+                }
+            ),
+        )
 
     async def async_step_user(self, user_input=None):
         """Handle a flow initialized by the user."""
