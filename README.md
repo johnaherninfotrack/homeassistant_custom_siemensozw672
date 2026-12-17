@@ -87,7 +87,7 @@ Note: This integration will wake up your vehicle(s) during installation.
 ## Configuration only supported by the UI
 
 1. The OZW672 is not very powerful - LIMIT polling only variables you require.  You can discover entities to poll, then re-run and discover more.  Only discover max 10 at a time.
-    <br>To add more, use the integration's "Reconfigure" -> "Add datapoints". To remove entities that were created wrongly or are no longer wanted, use "Reconfigure" -> "Remove datapoints" (in the three-dot menu of the integration). Home Assistant itself has no Delete button for entities the integration still provides.
+    <br>To add more, use the integration's "Reconfigure" -> "Add datapoints". To remove entities that were created wrongly or are no longer wanted, use "Reconfigure" -> "Remove datapoints" (in the three-dot menu of the integration). Home Assistant itself has no Delete button for entities the integration still provides. Reconfigure reuses the stored address and login. If the IP address, username or password on the OZW672 changes, update them under "Configure" (the gear icon); entities and their history are kept.
 2. In my testing http was more scaleable than https - YOU MUST ENABLE THIS IN THE OZW672
 3. https implementation does NOT check for valid server certificate
 4. The component provides flexibility in naming your entities in two ways:

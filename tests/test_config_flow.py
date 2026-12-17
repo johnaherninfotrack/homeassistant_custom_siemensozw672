@@ -208,11 +208,51 @@ async def test_reconfigure_offers_adding_or_removing_datapoints(hass):
     assert result["type"] is FlowResultType.MENU
     assert set(result["menu_options"]) == {"user", "remove_datapoints"}
 
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], user_input={"next_step_id": "user"}
+
+async def test_reconfigure_adding_datapoints_uses_the_stored_login(hass):
+    """The address and login are not asked for again.
+
+    They are already stored, so adding datapoints goes straight on to the
+    device screen, using the stored values to reach the OZW672.
+    """
+    entry = _existing_entry(hass)
+    p1, p2, p3, p4 = _discovery_patches()
+
+    with p1 as test_credentials, p2, p3, p4:
+        result = await entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={"next_step_id": "user"}
+        )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "device"
+    test_credentials.assert_awaited_once()
+    assert test_credentials.await_args.args[:4] == (
+        ENTRY_DATA["hostname"],
+        ENTRY_DATA["protocol"],
+        ENTRY_DATA["username"],
+        ENTRY_DATA["password"],
     )
+
+
+async def test_reconfigure_asks_again_only_if_the_stored_login_fails(hass):
+    """A login that no longer works falls back to the form, filled in."""
+    entry = _existing_entry(hass)
+
+    with patch(
+        "custom_components.siemens_ozw672.config_flow.SiemensOzw672FlowHandler._test_credentials",
+        new=AsyncMock(return_value=False),
+    ):
+        result = await entry.start_reconfigure_flow(hass)
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input={"next_step_id": "user"}
+        )
+
     assert result["type"] is FlowResultType.FORM
     assert result["step_id"] == "user"
+    assert result["errors"] == {"base": "auth"}
+    schema = {str(key): key for key in result["data_schema"].schema}
+    assert schema["hostname"].description["suggested_value"] == ENTRY_DATA["hostname"]
 
 
 async def test_reconfigure_without_datapoints_goes_straight_to_adding(hass):
@@ -225,11 +265,13 @@ async def test_reconfigure_without_datapoints_goes_straight_to_adding(hass):
         minor_version=CONF_MINOR_VERSION,
     )
     entry.add_to_hass(hass)
+    p1, p2, p3, p4 = _discovery_patches()
 
-    result = await entry.start_reconfigure_flow(hass)
+    with p1, p2, p3, p4:
+        result = await entry.start_reconfigure_flow(hass)
 
     assert result["type"] is FlowResultType.FORM
-    assert result["step_id"] == "user"
+    assert result["step_id"] == "device"
 
 
 async def test_reconfigure_removes_selected_datapoints_and_their_entities(hass):
@@ -348,9 +390,6 @@ async def test_reconfigure_of_a_loaded_entry_reloads_it_through_the_update_liste
         result = await entry.start_reconfigure_flow(hass)
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], user_input={"next_step_id": "user"}
-        )
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], user_input=USER_INPUT
         )
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"],

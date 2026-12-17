@@ -83,9 +83,23 @@
           "httptimeout": "HTTP Timeout (sec)",
           "httpretries": "HTTP Retries",
           "scaninterval": "Polling Interval (sec)",
-          "use_device_longname": "Use the Device Addr+Type instead of the DeviceName"
+          "use_device_longname": "Use the Device Addr+Type instead of the DeviceName",
+          "hostname": "Hostname/IP",
+          "protocol": "Protocol",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "hostname": "Change this if the OZW672 gets a new address. Entities and their history are kept.",
+          "username": "An OZW672 user account. Change it here if the login on the OZW672 changed.",
+          "password": "Password for that OZW672 account."
         }
       }
+    },
+    "error": {
+      "auth": "Username/Password is wrong.",
+      "cannot_connect": "Failed to connect to the OZW672. Check the hostname/IP and that the device is reachable.",
+      "wrong_device": "That is a different OZW672 than the one this entry was set up for."
     }
   }
 }

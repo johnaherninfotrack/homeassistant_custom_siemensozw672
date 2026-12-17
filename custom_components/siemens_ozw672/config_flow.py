@@ -6,7 +6,7 @@ from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers import selector
 from datetime import timedelta
 
-from .api import SiemensOzw672ApiClient
+from .api import SiemensOzw672ApiClient, SiemensOzw672AuthError
 from .const import CONF_HOST
 from .const import CONF_DEVICE
 from .const import CONF_DEVICE_LONGNAME
@@ -41,6 +41,9 @@ PROTOCOL_OPTIONS = [
     selector.SelectOptionDict(value="http", label="HTTP"),
     selector.SelectOptionDict(value="https", label="HTTPS")
 ]
+
+# How to reach the OZW672; stored in the entry's data rather than its options.
+CONNECTION_KEYS = (CONF_PROTOCOL, CONF_HOST, CONF_USERNAME, CONF_PASSWORD)
 
 
 
@@ -128,6 +131,18 @@ class SiemensOzw672FlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         """Handle a flow initialized by the user."""
         """ First Screen - Protocol, Hostname/IP, Username, Password, and some options"""
         self._errors = {}
+        if user_input is None and self._reconfigure_entry is not None:
+            # Reconfigure already knows how to reach the device, so use that
+            # instead of asking again. If it no longer works the form below is
+            # shown with the stored values filled in, to be corrected.
+            stored = self._reconfigure_entry.data
+            user_input = {
+                key: stored[key] for key in CONNECTION_KEYS if key in stored
+            }
+            # Keep the naming choices the entry already has, not the defaults.
+            self._options = {**DEFAULT_OPTIONS, **self._reconfigure_entry.options}
+            if len(user_input) < 4:
+                return await self._show_config_form(user_input)
         if user_input is not None:
             valid = await self._test_credentials(
                 user_input[CONF_HOST], user_input[CONF_PROTOCOL], user_input[CONF_USERNAME], user_input[CONF_PASSWORD], DEFAULT_HTTPTIMEOUT, DEFAULT_HTTPRETRIES
@@ -508,7 +523,8 @@ class SiemensOzw672OptionsFlowHandler(config_entries.OptionsFlow):
         available during construction. It is populated in async_step_init instead.
         """
         self.options = None
-
+        # Connection values typed into a form that was then rejected.
+        self._typed = {}
     async def async_step_init(self, user_input=None):  # pylint: disable=unused-argument
         """Manage the options."""
         if self.options is None:
@@ -526,28 +542,75 @@ class SiemensOzw672OptionsFlowHandler(config_entries.OptionsFlow):
 
     async def async_step_user(self, user_input=None):
         """Handle a flow initialized by the user."""
+        errors = {}
         if user_input is not None:
+            connection = {key: user_input.pop(key) for key in CONNECTION_KEYS if key in user_input}
+            error = await self._check_connection(connection)
+            if error is None:
+                self.options.update(user_input)
+                _LOGGER.debug(f'Updating Options.  New Options: {self.options}')
+                if any(self.config_entry.data.get(k) != v for k, v in connection.items()):
+                    # The address and login live in the entry's data, not its
+                    # options; changing them reloads the entry like any update.
+                    self.hass.config_entries.async_update_entry(
+                        self.config_entry, data={**self.config_entry.data, **connection}
+                    )
+                return await self._update_options()
+            errors["base"] = error
+            # Show what was typed rather than starting over.
             self.options.update(user_input)
-            _LOGGER.debug(f'Updating Options.  New Options: {self.options}')
-            return await self._update_options()
-            
+            for key, value in connection.items():
+                self._typed[key] = value
 
+        data = {**self.config_entry.data, **self._typed}
         return self.async_show_form(
             step_id="user",
             data_schema=vol.Schema(
                 {
-                    vol.Required(CONF_HTTPTIMEOUT, default=self.conf_httptimeout): int,
-                    vol.Required(CONF_HTTPRETRIES, default=self.conf_httpretries): int,
-                    vol.Required(CONF_SCANINTERVAL, default=self.conf_scaninterval): int,
-                    vol.Required(CONF_USE_DEVICE_LONGNAME, default=self.conf_use_device_longname): bool,
+                    vol.Required(CONF_PROTOCOL, default=data.get(CONF_PROTOCOL, "http")): selector.SelectSelector(selector.SelectSelectorConfig(options=PROTOCOL_OPTIONS)),
+                    vol.Required(CONF_HOST, description={"suggested_value": data.get(CONF_HOST)}): str,
+                    vol.Required(CONF_USERNAME, description={"suggested_value": data.get(CONF_USERNAME)}): str,
+                    vol.Required(CONF_PASSWORD, description={"suggested_value": data.get(CONF_PASSWORD)}): str,
+                    vol.Required(CONF_HTTPTIMEOUT, default=self.options.get(CONF_HTTPTIMEOUT, self.conf_httptimeout)): int,
+                    vol.Required(CONF_HTTPRETRIES, default=self.options.get(CONF_HTTPRETRIES, self.conf_httpretries)): int,
+                    vol.Required(CONF_SCANINTERVAL, default=self.options.get(CONF_SCANINTERVAL, self.conf_scaninterval)): int,
+                    vol.Required(CONF_USE_DEVICE_LONGNAME, default=self.options.get(CONF_USE_DEVICE_LONGNAME, self.conf_use_device_longname)): bool,
                     vol.Required("switch", default=self.options.get("switch", True)): bool,
                     vol.Required("select", default=self.options.get("select", True)): bool,
                     vol.Required("number", default=self.options.get("number", True)): bool,
                     vol.Required("binary_sensor", default=self.options.get("binary_sensor", True)): bool,
                     vol.Required("sensor", default=self.options.get("sensor", True)): bool
                 }
-            )
+            ),
+            errors=errors,
         )
+
+    async def _check_connection(self, connection):
+        """Return None if the OZW672 accepts the connection, else an error key.
+
+        Nothing is contacted when the address and login are unchanged, so saving
+        an unrelated option never depends on the device being reachable.
+        """
+        if all(self.config_entry.data.get(k) == v for k, v in connection.items()):
+            return None
+        client = SiemensOzw672ApiClient(
+            connection[CONF_HOST], connection[CONF_PROTOCOL], connection[CONF_USERNAME], connection[CONF_PASSWORD],
+            async_create_clientsession(self.hass), DEFAULT_HTTPTIMEOUT, DEFAULT_HTTPRETRIES,
+        )
+        try:
+            await client.async_get_sessionid()
+            sysinfo = await client.async_get_sysinfo()
+        except SiemensOzw672AuthError:
+            return "auth"
+        except Exception as err:  # pylint: disable=broad-except
+            _LOGGER.debug(f'Exception: {repr(err)}')
+            return "cannot_connect"
+        if sysinfo is None:
+            return "cannot_connect"
+        if not str(self.config_entry.data.get(CONF_DEVICE_ID, "")).startswith(f'{sysinfo["SerialNr"]}:'):
+            # Another OZW672 would attach this device's entities to the wrong hardware.
+            return "wrong_device"
+        return None
 
     async def _update_options(self):
         """Update config entry options."""
