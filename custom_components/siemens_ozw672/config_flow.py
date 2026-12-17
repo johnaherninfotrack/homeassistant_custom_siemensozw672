@@ -144,10 +144,10 @@ class SiemensOzw672FlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             if len(user_input) < 4:
                 return await self._show_config_form(user_input)
         if user_input is not None:
-            valid = await self._test_credentials(
+            error = await self._test_credentials(
                 user_input[CONF_HOST], user_input[CONF_PROTOCOL], user_input[CONF_USERNAME], user_input[CONF_PASSWORD], DEFAULT_HTTPTIMEOUT, DEFAULT_HTTPRETRIES
             )
-            if valid:
+            if error is None:
                 # Get the list of devices:
                 menutree = await self._get_menutree("")
                 self.alldevices = await self._get_devices()
@@ -164,7 +164,7 @@ class SiemensOzw672FlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                         self._disablenamechoice=True
                 return await self.async_step_device()
             else:
-                self._errors["base"] = "auth"
+                self._errors["base"] = error
             return await self._show_config_form(user_input)
         return await self._show_config_form(user_input)
 
@@ -454,16 +454,23 @@ class SiemensOzw672FlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
 
 
     async def _test_credentials(self, host, protocol, username, password, timeout, retries):
-        """Return true if credentials are valid."""
+        """Return None if the login works, else the error to show.
+
+        "auth" only when the OZW672 answered and refused the login. Anything
+        else - nothing listening, a timeout, an answer that is not the OZW672
+        API - is "cannot_connect", so an unreachable device is not reported as
+        a wrong password.
+        """
         try:
             self._session = async_create_clientsession(self.hass)
             self._client = SiemensOzw672ApiClient(host, protocol, username, password, self._session, timeout, retries)
-            if (await self._client.async_get_sessionid()):
-                return True
-            return False
-        except Exception:  # pylint: disable=broad-except
-            pass
-        return False
+            await self._client.async_get_sessionid()
+        except SiemensOzw672AuthError:
+            return "auth"
+        except Exception as err:  # pylint: disable=broad-except
+            _LOGGER.debug(f'Exception: {repr(err)}')
+            return "cannot_connect"
+        return None
 
     async def _get_sysinfo(self):
         """Return the OZW672 system info, or None if it could not be fetched."""

@@ -11,12 +11,19 @@ sharing a unique ID, re-registering every entity under a new config entry ID
 (#33, #35, #37).
 """
 import copy
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
+import pytest
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.siemens_ozw672.api import (
+    SiemensOzw672ApiClient,
+    SiemensOzw672AuthError,
+    SiemensOzw672ConnectionError,
+)
 from custom_components.siemens_ozw672.const import (
     CONF_MINOR_VERSION,
     CONF_VERSION,
@@ -74,7 +81,7 @@ async def test_bad_credentials_show_an_error_and_stay_on_the_form(hass):
     )
     with patch(
         "custom_components.siemens_ozw672.config_flow.SiemensOzw672FlowHandler._test_credentials",
-        new=AsyncMock(return_value=False),
+        new=AsyncMock(return_value="auth"),
     ):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], user_input=USER_INPUT
@@ -91,6 +98,60 @@ async def test_bad_credentials_show_an_error_and_stay_on_the_form(hass):
         assert schema[field].description["suggested_value"] == USER_INPUT[field]
 
 
+@pytest.mark.parametrize(
+    "failure, error",
+    [
+        (SiemensOzw672AuthError("refused"), "auth"),
+        (SiemensOzw672ConnectionError("no answer"), "cannot_connect"),
+        # Not even an answer in the OZW672 format.
+        (ValueError("not json"), "cannot_connect"),
+    ],
+)
+async def test_only_a_refused_login_is_reported_as_wrong_password(hass, failure, error):
+    """An unreachable device used to be reported as "Username/Password is wrong".
+
+    _test_credentials turned every exception into the same False, so a device
+    that was switched off, disconnected or had its web server disabled looked
+    like a bad password.
+    """
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": SOURCE_USER}
+    )
+    with patch(
+        "custom_components.siemens_ozw672.config_flow.SiemensOzw672ApiClient.async_get_sessionid",
+        new=AsyncMock(side_effect=failure),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], user_input=USER_INPUT
+        )
+
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": error}
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        ValueError("Attempt to decode JSON with unexpected mimetype: text/html"),
+        aiohttp.ClientConnectionError("Connection refused"),
+        TimeoutError(),
+    ],
+)
+async def test_login_that_gets_no_ozw672_reply_is_a_connection_error(failure):
+    """A web server that is off, or is not the OZW672 API, is not an auth error."""
+    response = MagicMock()
+    response.json = AsyncMock(side_effect=failure)
+    session = MagicMock()
+    session.get = AsyncMock(
+        side_effect=failure if not isinstance(failure, ValueError) else None,
+        return_value=response,
+    )
+    client = SiemensOzw672ApiClient("192.0.2.10", "http", "u", "p", session, 1, 1)
+
+    with pytest.raises(SiemensOzw672ConnectionError):
+        await client.async_get_sessionid()
+
+
 async def test_unreachable_device_reports_cannot_connect(hass):
     """Credentials accepted but discovery failing is not reported as bad auth."""
     result = await hass.config_entries.flow.async_init(
@@ -99,7 +160,7 @@ async def test_unreachable_device_reports_cannot_connect(hass):
     with (
         patch(
             "custom_components.siemens_ozw672.config_flow.SiemensOzw672FlowHandler._test_credentials",
-            new=AsyncMock(return_value=True),
+            new=AsyncMock(return_value=None),
         ),
         patch(
             "custom_components.siemens_ozw672.config_flow.SiemensOzw672FlowHandler._get_menutree",
@@ -142,7 +203,7 @@ def _discovery_patches():
     return (
         patch(
             "custom_components.siemens_ozw672.config_flow.SiemensOzw672FlowHandler._test_credentials",
-            new=AsyncMock(return_value=True),
+            new=AsyncMock(return_value=None),
         ),
         patch(
             "custom_components.siemens_ozw672.config_flow.SiemensOzw672FlowHandler._get_menutree",
@@ -241,7 +302,7 @@ async def test_reconfigure_asks_again_only_if_the_stored_login_fails(hass):
 
     with patch(
         "custom_components.siemens_ozw672.config_flow.SiemensOzw672FlowHandler._test_credentials",
-        new=AsyncMock(return_value=False),
+        new=AsyncMock(return_value="auth"),
     ):
         result = await entry.start_reconfigure_flow(hass)
         result = await hass.config_entries.flow.async_configure(
@@ -372,7 +433,7 @@ async def test_reconfigure_of_a_loaded_entry_reloads_it_through_the_update_liste
             "custom_components.siemens_ozw672.SiemensOzw672ApiClient.async_get_data",
             new=AsyncMock(return_value=polled),
         ),
-        patch(f"{flow_cls}._test_credentials", new=AsyncMock(return_value=True)),
+        patch(f"{flow_cls}._test_credentials", new=AsyncMock(return_value=None)),
         patch(f"{flow_cls}._get_menutree", new=AsyncMock(side_effect=menutree)),
         patch(f"{flow_cls}._get_devices", new=AsyncMock(return_value=ALL_DEVICES)),
         patch(f"{flow_cls}._get_sysinfo", new=AsyncMock(return_value=SYSINFO)),

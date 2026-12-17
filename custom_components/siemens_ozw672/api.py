@@ -333,7 +333,9 @@ class SiemensOzw672ApiClient:
                     url, x + 1, self._retries, exception,
                 )
 
-            except (KeyError, TypeError) as exception:
+            except (KeyError, TypeError, ValueError) as exception:
+                # ValueError covers a reply that is not JSON at all, e.g. the
+                # HTML page of a web server that is not the OZW672 API.
                 last_error = exception
                 _LOGGER.debug(
                     "Error parsing information from %s (attempt %s/%s): %s",
