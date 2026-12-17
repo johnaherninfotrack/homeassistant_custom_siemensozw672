@@ -10,6 +10,7 @@ import pytest
 
 from custom_components.siemens_ozw672.api import SiemensOzw672ApiClient
 from custom_components.siemens_ozw672 import number as number_platform
+from custom_components.siemens_ozw672 import sensor as sensor_platform
 
 
 def _client():
@@ -67,3 +68,24 @@ def test_number_entities_still_parse_padded_readings(cls):
     entity = _control(cls, "       19.8")
     assert entity.native_value == pytest.approx(19.8)
     assert entity.state == pytest.approx(19.8)
+
+
+def _enum_sensor(data_type, value):
+    coordinator = MagicMock()
+    coordinator.data = {"3288": {"Data": {"Type": data_type, "Value": value}}}
+    return sensor_platform.SiemensOzw672Sensor(coordinator, {"Id": "3288"})
+
+
+@pytest.mark.parametrize("raw", ["---", "----", " --- "])
+def test_enumeration_shows_dashes_as_its_state(raw):
+    """"---" is a real choice of an enumeration, e.g. "Status heating circuit 2"."""
+    assert _enum_sensor("Enumeration", raw).state == raw.strip()
+
+
+@pytest.mark.parametrize("raw", ["---", "", "   "])
+def test_other_types_still_report_dashes_as_no_reading(raw):
+    assert _enum_sensor("TimeOfDay", raw).state is None
+
+
+def test_enumeration_with_an_empty_text_is_unknown():
+    assert _enum_sensor("Enumeration", "  ").state is None

@@ -115,12 +115,17 @@ class SiemensOzw672Sensor(SiemensOzw672Entity):
 
         This is the fallback for datapoint types with no dedicated class, most
         of which are enumerations reporting text such as "Boost heating", so the
-        value is passed through as-is. A run of dashes is the device's no-data
-        sentinel and becomes None.
+        value is passed through as-is. For an enumeration even "---" is a state
+        (the first entry of "Status heating circuit 2" is "---"), whereas for
+        other types a run of dashes is the device's no-data sentinel and
+        becomes None.
         """
         item=self.config_entry["Id"]
-        data=self.coordinator.data[item]["Data"]["Value"].strip()
-        if not data or set(data) == {"-"}:
+        reading=self.coordinator.data[item]["Data"]
+        data=reading["Value"].strip()
+        if not data:
+            return None
+        if reading.get("Type") != "Enumeration" and set(data) == {"-"}:
             return None
         return data
 
