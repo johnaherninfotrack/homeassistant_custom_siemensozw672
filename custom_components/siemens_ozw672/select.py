@@ -50,9 +50,7 @@ class SiemensOzw672SelectControl(SiemensOzw672Entity, SelectEntity):
         for enum in enums:
             if enum["Text"].encode('unicode_escape').decode() == option.encode('unicode_escape').decode():
                 _LOGGER.info(f'SiemensOzw672SelectControl - Will update ID/Opline/Name: {item}/{opline}/{name} to Value: {enum["Value"]}')
-                output = await self.coordinator.api.async_write_data(self.config_entry,enum["Value"])
-                await self.coordinator._async_update_data_forid(item)
-                await self.coordinator.async_request_refresh()
+                await self.coordinator.async_write_and_show(self.config_entry, enum["Value"])
         return 
 
     @property

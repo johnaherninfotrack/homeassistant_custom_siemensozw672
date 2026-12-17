@@ -61,6 +61,25 @@ class SiemensOzw672DataUpdateCoordinator(DataUpdateCoordinator):
             _LOGGER.debug("Unexpected error polling the OZW672: %r", exception)
             raise UpdateFailed(f"Unexpected error polling the OZW672: {exception}") from exception
 
+    async def async_write_and_show(self, datapoint, value) -> None:
+        """Write a value to the OZW672 and show what it now holds right away.
+
+        After a write the datapoint is read back and put straight into the
+        data. Asking for a full refresh instead (async_request_refresh) waited
+        for Home Assistant's 10 second batching delay and then polled every
+        datapoint one by one, so a changed value appeared several seconds late.
+        """
+        await self.api.async_write_data(datapoint, value)
+        fresh = None
+        try:
+            fresh = await self._async_update_data_forid(datapoint["Id"])
+        except UpdateFailed as err:
+            _LOGGER.debug("Could not read back %s after writing it: %s", datapoint["Id"], err)
+        if fresh:
+            self.async_set_updated_data({**(self.data or {}), **fresh})
+        else:
+            await self.async_request_refresh()
+
     async def _async_update_data_forid(self, id):
         """Update data for one DataPoint via the OZW672 Web API."""
         for dp in self.datapoints:
