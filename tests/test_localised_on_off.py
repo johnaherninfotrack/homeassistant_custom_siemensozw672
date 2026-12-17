@@ -29,6 +29,9 @@ ENGLISH = {"Type": "RadioButton", "Buttons": [{"TextOpt0": "Off", "TextOpt1": "O
         ("Off", None, False),
         ("On", {}, True),
         ("On", {"Type": "Enumeration"}, True),
+        # A two-state enumeration is on when it reads its Value 1 label.
+        ("Zapnuto", {"Type": "Enumeration", "Enums": [{"Text": "Vypnuto", "Value": "0"}, {"Text": "Zapnuto", "Value": "1"}]}, True),
+        ("Vypnuto", {"Type": "Enumeration", "Enums": [{"Text": "Vypnuto", "Value": "0"}, {"Text": "Zapnuto", "Value": "1"}]}, False),
         ("---", ENGLISH, False),
         ("", CZECH, False),
         (None, CZECH, False),

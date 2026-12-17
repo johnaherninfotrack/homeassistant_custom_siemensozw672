@@ -36,6 +36,17 @@ class SiemensOzw672ConnectionError(SiemensOzw672ApiError):
     """The OZW672 could not be reached, or stopped responding."""
 
 
+def is_on_off_pair(enums) -> bool:
+    """Return True if an enumeration is a plain two-state (0/1) choice.
+
+    Only these can be a switch or binary sensor: the switch writes 1 and 0.
+    Whether the *value* happens to read "On" or "Off" says nothing - a three
+    way "Off/On/Eco" mode is currently "Off" too - and the text is translated
+    on a non-English device, so the number of choices is what counts.
+    """
+    return len(enums or []) == 2 and {str(e.get("Value")) for e in enums} == {"0", "1"}
+
+
 class SiemensOzw672ApiClient:
     def __init__(
         self, host: str, protocol: str, username: str, password: str, session: aiohttp.ClientSession, timeout: int, retries: int
@@ -209,7 +220,9 @@ class SiemensOzw672ApiClient:
             if (self._host == "test"):
                 response=json.loads(TESTDATA["DATAPOINTDESCR"][id])
             else:
-                if writeable == "true" or force:  #We only need descriptions for Writeable datapoints.
+                # Enumerations always need their description: the number of
+                # choices decides what kind of entity they become.
+                if writeable == "true" or force or dpdata["Data"]["Type"] == "Enumeration":
                     response = await self.api_wrapper("get", url)
                 else:  #Just return the Type - save the OZW a load of queries.
                     response=json.loads("""{"Description":{"Type":\""""+dpdata['Data']['Type']+"""\"},"Result": {"Success": "true"}}""")
@@ -218,22 +231,21 @@ class SiemensOzw672ApiClient:
                 ### This is the main place where the sensors are categorised into domains
                 ### Data Point Descriptions are only polled at the time of discovery
                 ###
-                # Enumeration + Writeable + NOT On/Off = Select Entity
-                # Enumeration + Writeable + On/Off = Switch
-                # RadioButton/Enumeration + NOT Writeable + On/Off = BinarySensor
+                # Enumeration + Writeable + two choices (0/1) = Switch
+                # Enumeration + Writeable + any other number of choices = Select Entity
+                # Enumeration + NOT Writeable + two choices (0/1) = BinarySensor
+                # RadioButton + NOT Writeable + On/Off = BinarySensor
                 # Number + Writeable + Percent/Temp = Number
                 # Number + NOT Writeable + Percent/Temp = Sensor
                 # Number + Writeable/NOT Writeable + OtherType = Sensor
                 # Everything Else = Sensor
                 ###
                 if response["Description"]["Type"] == "Enumeration":
+                    on_off = is_on_off_pair(response["Description"].get("Enums"))
                     if writeable == "true":
-                        if dpdata["Data"]["Value"] in ['On', 'Off'] :
-                            response["Description"]["HAType"] = "switch"
-                        else:
-                            response["Description"]["HAType"] = "select" 
+                        response["Description"]["HAType"] = "switch" if on_off else "select"
                     else:
-                        if dpdata["Data"]["Value"] in ['On', 'Off'] :
+                        if on_off:
                             response["Description"]["HAType"] = "binarysensor"
                         else:
                             response["Description"]["Enums"] = []  #Some Enums are huge - don't need them for read only sensors.

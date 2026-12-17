@@ -29,10 +29,17 @@ def is_on_value(value, dp_descr=None):
     """
     text = str(value if value is not None else "").strip()
     on_labels = {"On"}
-    for button in (dp_descr or {}).get("Buttons") or []:
+    descr = dp_descr or {}
+    for button in descr.get("Buttons") or []:
         label = str(button.get("TextOpt1") or "").strip()
         if label:
             on_labels.add(label)
+    # A two-state enumeration: the switch writes 1 for on, so that is its label.
+    for enum in descr.get("Enums") or []:
+        if str(enum.get("Value")) == "1":
+            label = str(enum.get("Text") or "").strip()
+            if label:
+                on_labels.add(label)
     return text in on_labels
 
 
