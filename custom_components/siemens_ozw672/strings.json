@@ -17,6 +17,21 @@
           "password": "Password for that OZW672 account."
         }
       },
+      "reconfigure": {
+        "title": "Siemens OZW672",
+        "description": "What do you want to change?",
+        "menu_options": {
+          "user": "Add datapoints",
+          "remove_datapoints": "Remove datapoints"
+        }
+      },
+      "remove_datapoints": {
+        "title": "Siemens OZW672 - Remove datapoints",
+        "description": "The selected datapoints are no longer monitored and their entities are deleted, including their history.",
+        "data": {
+          "remove_datapoints": "Datapoints to remove"
+        }
+      },
       "device": {
         "title": "Siemens OZW672 - Device Selection",
         "description": "Only devices with 'State: Generated' will be displayed here",
@@ -50,7 +65,8 @@
       "timeout": "Timeout connecting to the device."
     },
     "abort": {
-      "single_instance_allowed": "Only a single instance is allowed."
+      "single_instance_allowed": "Only a single instance is allowed.",
+      "reconfigure_successful": "The monitored datapoints were updated."
     }
   },
   "options": {
@@ -65,9 +81,23 @@
           "httptimeout": "HTTP Timeout (sec)",
           "httpretries": "HTTP Retries",
           "scaninterval": "Polling Interval (sec)",
-          "use_device_longname": "Use the Device Addr+Type instead of the DeviceName"
+          "use_device_longname": "Use the Device Addr+Type instead of the DeviceName",
+          "hostname": "Hostname/IP",
+          "protocol": "Protocol",
+          "username": "Username",
+          "password": "Password"
+        },
+        "data_description": {
+          "hostname": "Change this if the OZW672 gets a new address. Entities and their history are kept.",
+          "username": "An OZW672 user account. Change it here if the login on the OZW672 changed.",
+          "password": "Password for that OZW672 account."
         }
       }
+    },
+    "error": {
+      "auth": "Username/Password is wrong.",
+      "cannot_connect": "Failed to connect to the OZW672. Check the hostname/IP and that the device is reachable.",
+      "wrong_device": "That is a different OZW672 than the one this entry was set up for."
     }
   }
 }

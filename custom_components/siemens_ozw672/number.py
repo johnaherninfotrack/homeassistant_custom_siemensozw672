@@ -91,9 +91,7 @@ class SiemensOzw672TempControl(SiemensOzw672Entity,NumberEntity):
         else:
             new_value=round(float(value), int(decimals))
         _LOGGER.info(f'SiemensOzw672TempControl - Will update ID/Opline/Name: {item}/{opline}/{name} to Value: {str(new_value)} from Value: {str(existing_value)}')
-        output = await self.coordinator.api.async_write_data(self.config_entry,str(new_value))
-        await self.coordinator._async_update_data_forid(item)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_write_and_show(self.config_entry, str(new_value))
         return 
 
     @property
@@ -174,9 +172,7 @@ class SiemensOzw672PercentControl(SiemensOzw672Entity, NumberEntity):
         else:
             new_value=round(float(value), int(decimals))
         _LOGGER.info(f'SiemensOzw672PercentControl - Will update ID/Opline/Name: {item}/{opline}/{name} to Value: {str(new_value)} from Value: {str(existing_value)}')
-        output = await self.coordinator.api.async_write_data(self.config_entry,str(new_value))
-        await self.coordinator._async_update_data_forid(item)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_write_and_show(self.config_entry, str(new_value))
         return 
 
     @property
@@ -249,9 +245,7 @@ class SiemensOzw672EnergyControl(SiemensOzw672Entity,NumberEntity):
         else:
             new_value=round(float(value), int(decimals))
         _LOGGER.info(f'SiemensOzw672EnergyControl - Will update ID/Opline/Name: {item}/{opline}/{name} to Value: {str(new_value)} from Value: {str(existing_value)}')
-        output = await self.coordinator.api.async_write_data(self.config_entry,str(new_value))
-        await self.coordinator._async_update_data_forid(item)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_write_and_show(self.config_entry, str(new_value))
         return 
 
     @property
@@ -330,9 +324,7 @@ class SiemensOzw672NumberControl(SiemensOzw672Entity, NumberEntity):
         else:
             new_value=round(float(value), int(decimals))
         _LOGGER.info(f'SiemensOzw672NumberControl - Will update ID/Opline/Name: {item}/{opline}/{name} to Value: {str(new_value)} from Value: {str(existing_value)}')
-        output = await self.coordinator.api.async_write_data(self.config_entry,str(new_value))
-        await self.coordinator._async_update_data_forid(item)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_write_and_show(self.config_entry, str(new_value))
         return 
 
     @property

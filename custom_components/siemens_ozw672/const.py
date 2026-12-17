@@ -3,7 +3,6 @@
 NAME = "Siemens OZW672"
 DOMAIN = "siemens_ozw672"
 DOMAIN_DATA = f"{DOMAIN}_data"
-VERSION = "0.4.0"
 CONF_VERSION = 1
 CONF_MINOR_VERSION = 5
 
@@ -50,6 +49,7 @@ CONF_DEVICE_ID = "deviceid"
 CONF_PROTOCOL = "protocol"
 CONF_MENUITEMS = "menuitems"
 CONF_DATAPOINTS = "datapoints"
+CONF_REMOVE_DATAPOINTS = "remove_datapoints"
 CONF_PREFIX_FUNCTION = "prefix_with_function"
 CONF_PREFIX_OPLINE = "prefix_with_opline"
 CONF_SCANINTERVAL = "scaninterval"
@@ -80,7 +80,7 @@ DEFAULT_NAME = DOMAIN
 STARTUP_MESSAGE = f"""
 -------------------------------------------------------------------
 {NAME}
-Version: {VERSION}
+Version: {{version}}
 If you have any issues with this you need to open an issue here:
 {ISSUE_URL}
 -------------------------------------------------------------------

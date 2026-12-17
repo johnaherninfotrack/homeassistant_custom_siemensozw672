@@ -60,9 +60,7 @@ class SiemensOzw672BinarySwitch(SiemensOzw672Entity, SwitchEntity):
         opline=self.config_entry["OpLine"]
         name=self.config_entry["Name"]
         _LOGGER.info(f'SiemensOzw672BinarySwitch - Will update ID/Opline/Name: {item}/{opline}/{name} to Value: 1')
-        output = await self.coordinator.api.async_write_data(self.config_entry,'1')
-        await self.coordinator._async_update_data_forid(item)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_write_and_show(self.config_entry, '1')
         return
 
     async def async_turn_off(self, **kwargs):  # pylint: disable=unused-argument
@@ -71,7 +69,5 @@ class SiemensOzw672BinarySwitch(SiemensOzw672Entity, SwitchEntity):
         opline=self.config_entry["OpLine"]
         name=self.config_entry["Name"]
         _LOGGER.info(f'SiemensOzw672BinarySwitch - Will update ID/Opline/Name: {item}/{opline}/{name} to Value: 0')
-        output = await self.coordinator.api.async_write_data(self.config_entry,'0')
-        await self.coordinator._async_update_data_forid(item)
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_write_and_show(self.config_entry, '0')
         return

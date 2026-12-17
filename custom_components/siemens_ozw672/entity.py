@@ -1,13 +1,17 @@
 """Base entity for Siemens OZW672."""
 import logging
 
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
     ATTRIBUTION,
+    CONF_DEVICE,
+    CONF_DEVICE_LONGNAME,
     CONF_PREFIX_FUNCTION,
     CONF_PREFIX_OPLINE,
+    CONF_USE_DEVICE_LONGNAME,
     DOMAIN,
     MANUFACTURER,
 )
@@ -25,11 +29,63 @@ def is_on_value(value, dp_descr=None):
     """
     text = str(value if value is not None else "").strip()
     on_labels = {"On"}
-    for button in (dp_descr or {}).get("Buttons") or []:
+    descr = dp_descr or {}
+    for button in descr.get("Buttons") or []:
         label = str(button.get("TextOpt1") or "").strip()
         if label:
             on_labels.add(label)
+    # A two-state enumeration: the switch writes 1 for on, so that is its label.
+    for enum in descr.get("Enums") or []:
+        if str(enum.get("Value")) == "1":
+            label = str(enum.get("Text") or "").strip()
+            if label:
+                on_labels.add(label)
     return text in on_labels
+
+
+def device_display_name(entry):
+    """Return the name the device is shown under, per the long-name option."""
+    if entry.options.get(CONF_USE_DEVICE_LONGNAME) and entry.data.get(CONF_DEVICE_LONGNAME):
+        return entry.data[CONF_DEVICE_LONGNAME]
+    return entry.data[CONF_DEVICE]
+
+
+def datapoint_identifier(dp_config):
+    """Return the part of an entity's unique ID that identifies its datapoint.
+
+    Prefer the Operating Line from the manual as the identifier: unlike the
+    API's datapoint Id it survives the OZW menu tree being regenerated.
+    """
+    opline = str(dp_config.get("OpLine", "") or "")
+    if opline.isdigit() and int(opline) > 1:
+        return opline
+    return f'00{dp_config.get("Id")}'
+
+
+def async_remove_datapoints(hass, entry, datapoint_ids):
+    """Stop monitoring datapoints and delete the entities created for them.
+
+    Home Assistant offers no Delete for an entity its integration still provides,
+    so a badly-created entity could never be removed from the UI. Dropping the
+    datapoint from the entry and removing its registry entry is what makes it go.
+    """
+    datapoint_ids = set(datapoint_ids)
+    stored = entry.data.get("datapoints") or []
+    removed = [dp for dp in stored if dp.get("Id") in datapoint_ids]
+    if not removed:
+        return
+
+    unique_ids = {f"{entry.entry_id}_{datapoint_identifier(dp)}" for dp in removed}
+    registry = er.async_get(hass)
+    for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if entity.unique_id in unique_ids:
+            registry.async_remove(entity.entity_id)
+
+    kept = [dp for dp in stored if dp.get("Id") not in datapoint_ids]
+    # The update listener reloads the entry, so it polls only what is left.
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, "datapoints": kept}
+    )
 
 
 def build_datapoint_configs(entry, coordinator, hatype):
@@ -63,10 +119,8 @@ def build_datapoint_configs(entry, coordinator, hatype):
         if (dp_config.get("DPDescr") or {}).get("HAType") != hatype:
             continue
 
-        # Prefer the Operating Line from the manual as the identifier: unlike the
-        # API's datapoint Id it survives the OZW menu tree being regenerated.
         opline = str(dp_config.get("OpLine", "") or "")
-        identifier = opline if opline.isdigit() and int(opline) > 1 else f"00{item}"
+        identifier = datapoint_identifier(dp_config)
 
         prefix = ""
         if prefix_function:
@@ -78,7 +132,7 @@ def build_datapoint_configs(entry, coordinator, hatype):
             {
                 "entry_id": f"{entry.entry_id}_{identifier}",
                 "device_id": entry.entry_id,
-                "device_name": entry.data["devicename"],
+                "device_name": device_display_name(entry),
                 "entity_prefix": prefix,
             }
         )
