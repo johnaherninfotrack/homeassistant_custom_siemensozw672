@@ -233,11 +233,18 @@ class SiemensOzw672ApiClient:
                         else:
                             response["Description"]["HAType"] = "select" 
                     else:
-                        if dpdata["Data"]["Value"] in ['On', 'Off'] :
-                            response["Description"]["HAType"] = "binarysensor"
-                        else:
-                            response["Description"]["Enums"] = []  #Some Enums are huge - don't need them for read only sensors.
-                            response["Description"]["HAType"] = "sensor"
+                        is_binary = dpdata["Data"]["Value"] in ['On', 'Off']
+                        if is_binary:
+                            # A multi-state status can read 'Off' at discovery, so check
+                            # every state it can take, not just the current one (#46).
+                            if "Enums" not in response["Description"] and self._host != "test":
+                                full_response = await self.api_wrapper("get", url)
+                                if full_response["Result"]["Success"] == "true":
+                                    response = full_response
+                            states = {str(enum.get("Text") or "").strip() for enum in response["Description"].get("Enums", [])}
+                            is_binary = states <= {'On', 'Off', '---', ''}
+                        response["Description"]["Enums"] = []  #Some Enums are huge - don't need them for read only entities.
+                        response["Description"]["HAType"] = "binarysensor" if is_binary else "sensor"
                 elif response["Description"]["Type"] == "RadioButton":
                     if writeable == "true":
                         response["Description"]["HAType"] = "switch"
